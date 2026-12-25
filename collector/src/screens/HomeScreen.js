@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, TouchableOpacity, FlatList, StyleSheet, RefreshControl, Image, ImageBackground } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -8,13 +8,15 @@ import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 import { colors, gradients, shadows } from '../theme';
 import { navigateToBin } from '../utils/collectBin';
-import { BellIcon, MapPinIcon, CheckIcon, ClockIcon } from '../components/Icons';
+import { BellIcon, MapPinIcon, CheckIcon, ClockIcon, SunIcon } from '../components/Icons';
+import { opensLeave } from '../utils/notificationTitle';
+import { currentLeave, addDays, formatDay } from '../utils/leave';
 import api from '../api/axios';
 
 const truckBanner = require('../assets/images/truck-banner.png');
 
 export default function HomeScreen({ navigation }) {
-  const { user, language } = useAuth();
+  const { user, language, updateUser } = useAuth();
   const en = language === 'en';
   const { unread, notifications } = useNotifications();
   const [stats, setStats] = useState({ assigned: 0, collected: 0, remaining: 0 });
@@ -22,6 +24,9 @@ export default function HomeScreen({ navigation }) {
   const [assignedReports, setAssignedReports] = useState([]);
   const [loadError, setLoadError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [backOn, setBackOn] = useState(null); // first working day after the current leave
+  const userRef = useRef(user);
+  userRef.current = user;
 
   const fetchData = useCallback(async () => {
     try {
@@ -38,7 +43,8 @@ export default function HomeScreen({ navigation }) {
           .sort((a, b) => b.fillLevel - a.fillLevel)
           .slice(0, 5)
       );
-      setAssignedReports(reports.filter((r) => r.status === 'assigned'));
+      // Open work plus proofs waiting for the admin, so collectors can see what they've sent
+      setAssignedReports(reports.filter((r) => r.status === 'assigned' || r.status === 'awaiting_review'));
       setLoadError(false);
     } catch {
       setLoadError(true);
@@ -52,9 +58,33 @@ export default function HomeScreen({ navigation }) {
     if (latestNotificationId) fetchData();
   }, [fetchData, latestNotificationId]);
 
+  // Only while on leave: look up the return day for the banner (keeps Home light otherwise)
+  const onLeave = user?.status === 'on-leave';
+  const fetchLeave = useCallback(async () => {
+    if (!onLeave) { setBackOn(null); return; }
+    try {
+      const { data } = await api.get('/leave/mine');
+      const now = currentLeave(data.leaves || [], data.today);
+      setBackOn(now ? addDays(now.endDate, 1) : null);
+    } catch {
+      // Offline: the banner just leaves out the date
+    }
+  }, [onLeave]);
+  useFocusEffect(useCallback(() => { fetchLeave(); }, [fetchLeave]));
+
+  // An admin approving or ending leave can change the collector's status straight away
+  const latestLeaveNotificationId = notifications.find(opensLeave)?._id;
+  useEffect(() => {
+    if (!latestLeaveNotificationId) return;
+    api.get('/auth/me').then(({ data }) => {
+      const u = userRef.current;
+      if (u && data?.status && data.status !== u.status) updateUser({ ...u, status: data.status });
+    }).catch(() => {});
+  }, [latestLeaveNotificationId, updateUser]);
+
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchData();
+    await Promise.all([fetchData(), fetchLeave()]);
     setRefreshing(false);
   };
 
@@ -98,7 +128,7 @@ export default function HomeScreen({ navigation }) {
             >
               <View style={styles.tealHeaderRow}>
                 <GradientBrand fontSize={20} />
-                <TouchableOpacity style={styles.tealNotif} onPress={() => navigation.navigate('Notifications')} activeOpacity={0.7}>
+                <TouchableOpacity style={styles.tealNotif} onPress={() => navigation.navigate('Notifications')} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Notifications">
                   <BellIcon size={20} color="#F59E0B" />
                   {unread > 0 && (
                     <View style={styles.badge}>
@@ -119,24 +149,34 @@ export default function HomeScreen({ navigation }) {
                   </View>
                 )}
                 <Text style={[styles.greetingText, { color: '#fff' }]}>
-                  {greeting()}, {user?.name?.split(' ')[0] || (en ? 'Collector' : 'Collecteur')} 👋
+                  {greeting()}, {user?.name?.split(' ')[0] || (en ? 'Collector' : 'Collecteur')}
                 </Text>
               </View>
             </LinearGradient>
 
             {/* On Leave Banner */}
             {user?.status === 'on-leave' && (
-              <View style={styles.onLeaveBanner}>
-                <Text style={{ fontSize: 18 }}>🏖️</Text>
+              <TouchableOpacity
+                style={styles.onLeaveBanner}
+                onPress={() => navigation.navigate('Leave')}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+              >
+                <SunIcon size={18} color="#92400e" />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.onLeaveTitle}>{en ? 'You are currently on leave' : 'Vous êtes actuellement en congé'}</Text>
                   <Text style={styles.onLeaveSub}>
-                    {en
-                      ? 'Collection actions are disabled. Contact your supervisor to resume duty.'
-                      : 'Les collectes sont désactivées. Contactez votre superviseur pour reprendre le service.'}
+                    {backOn
+                      ? (en
+                        ? `Back on ${formatDay(backOn, en)}. Collection actions are disabled until then.`
+                        : `Retour le ${formatDay(backOn, en)}. Les collectes sont désactivées d’ici là.`)
+                      : (en
+                        ? 'Collection actions are disabled. Contact your supervisor to resume duty.'
+                        : 'Les collectes sont désactivées. Contactez votre superviseur pour reprendre le service.')}
                   </Text>
+                  <Text style={styles.onLeaveLink}>{en ? 'See my leave ›' : 'Voir mes congés ›'}</Text>
                 </View>
-              </View>
+              </TouchableOpacity>
             )}
 
             {/* Duty Banner — Liquid Glass */}
@@ -144,7 +184,7 @@ export default function HomeScreen({ navigation }) {
               <View style={styles.glassOuter}>
                 {/* Background gradient layer */}
                 <LinearGradient
-                  colors={['rgba(22,163,74,0.85)', 'rgba(21,128,61,0.75)', 'rgba(22,101,52,0.85)']}
+                  colors={['rgba(37,99,235,0.85)', 'rgba(29,78,216,0.75)', 'rgba(30,64,175,0.85)']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={StyleSheet.absoluteFill}
@@ -178,6 +218,24 @@ export default function HomeScreen({ navigation }) {
                 </View>
               </View>
             </View>
+
+            {/* On-Demand entry — only for private-operator collectors */}
+            {user?.operatorId && (
+              <TouchableOpacity
+                style={styles.onDemandCard}
+                onPress={() => navigation.navigate('OnDemand')}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.onDemandTitle}>{en ? 'On-Demand Jobs' : 'Travaux à la demande'}</Text>
+                  <Text style={styles.onDemandSub}>
+                    {en ? 'View and update your private pickup jobs' : 'Voir et gérer vos ramassages privés'}
+                  </Text>
+                </View>
+                <Text style={styles.onDemandArrow}>›</Text>
+              </TouchableOpacity>
+            )}
 
             {/* Stats Row */}
             <View style={styles.statsRow}>
@@ -234,7 +292,7 @@ export default function HomeScreen({ navigation }) {
                   <View style={styles.sectionTitleRow}>
                     <Text style={styles.sectionTitle}>{en ? 'Assigned Reports' : 'Signalements assignés'}</Text>
                     <View style={styles.countPill}>
-                      <Text style={styles.countPillText}>{assignedReports.length}</Text>
+                      <Text style={styles.countPillText}>{assignedReports.filter((r) => r.status === 'assigned').length}</Text>
                     </View>
                   </View>
                 </View>
@@ -258,7 +316,13 @@ export default function HomeScreen({ navigation }) {
                         {report.zone}{report.note ? ` · ${report.note}` : ''}
                       </Text>
                     </View>
-                    <Text style={styles.reportOpen}>{en ? 'OPEN' : 'OUVRIR'}</Text>
+                    {report.status === 'awaiting_review' ? (
+                      <Text style={[styles.reportOpen, { color: '#b45309' }]}>{en ? 'IN REVIEW' : 'EN VÉRIF.'}</Text>
+                    ) : report.review?.decision === 'rejected' ? (
+                      <Text style={[styles.reportOpen, { color: colors.critical }]}>{en ? 'REDO' : 'À REFAIRE'}</Text>
+                    ) : (
+                      <Text style={styles.reportOpen}>{en ? 'OPEN' : 'OUVRIR'}</Text>
+                    )}
                   </TouchableOpacity>
                 ))}
                 <View style={{ height: 10 }} />
@@ -415,6 +479,7 @@ const styles = StyleSheet.create({
   },
   onLeaveTitle: { fontSize: 14, fontWeight: '700', color: '#92400e' },
   onLeaveSub: { fontSize: 11, color: '#a16207', marginTop: 2, lineHeight: 16 },
+  onLeaveLink: { fontSize: 13, fontWeight: '700', color: '#92400e', marginTop: 6 },
 
   // Banner — Liquid Glass
   bannerContainer: { paddingHorizontal: 20, marginBottom: 20 },
@@ -442,7 +507,7 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: 'rgba(134,239,172,0.2)',
+    backgroundColor: 'rgba(147,197,253,0.2)',
   },
   glassOrb2: {
     position: 'absolute',
@@ -451,7 +516,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: 'rgba(34,197,94,0.15)',
+    backgroundColor: 'rgba(37,99,235,0.15)',
   },
   bannerContentGlass: {
     flexDirection: 'row',
@@ -470,8 +535,8 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#86efac',
-    shadowColor: '#86efac',
+    backgroundColor: '#93c5fd',
+    shadowColor: '#93c5fd',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.8,
     shadowRadius: 6,
@@ -499,6 +564,23 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
 
+  // On-Demand entry
+  onDemandCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 20,
+    marginBottom: 16,
+    padding: 16,
+    backgroundColor: colors.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    ...shadows.soft,
+  },
+  onDemandTitle: { fontSize: 15, fontWeight: '800', color: colors.text },
+  onDemandSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  onDemandArrow: { fontSize: 24, fontWeight: '700', color: colors.accent, marginLeft: 10 },
+
   // Stats
   statsRow: {
     flexDirection: 'row',
@@ -511,7 +593,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cardGlass,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(34,197,94,0.1)',
+    borderColor: 'rgba(37,99,235,0.1)',
     padding: 14,
     alignItems: 'center',
     ...shadows.card,
@@ -532,7 +614,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cardGlass,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(34,197,94,0.1)',
+    borderColor: 'rgba(37,99,235,0.1)',
     padding: 16,
     marginBottom: 20,
     ...shadows.card,
@@ -617,7 +699,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cardGlass,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(34,197,94,0.08)',
+    borderColor: 'rgba(37,99,235,0.08)',
     padding: 16,
     ...shadows.card,
   },

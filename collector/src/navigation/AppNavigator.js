@@ -15,6 +15,9 @@ import ProfileScreen from '../screens/ProfileScreen';
 import ChatScreen from '../screens/ChatScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
 import AssignedReportScreen from '../screens/AssignedReportScreen';
+import ChangePasswordScreen from '../screens/ChangePasswordScreen';
+import LeaveScreen from '../screens/LeaveScreen';
+import OnDemandScreen from '../screens/OnDemandScreen';
 import NotificationBanner from '../components/NotificationBanner';
 import { navigationRef } from './navigationRef';
 
@@ -42,10 +45,12 @@ function HomeTabs() {
             <View style={{
               alignItems: 'center',
               justifyContent: 'center',
-              width: 44,
-              height: 32,
+              width: 48,
+              height: 30,
+              borderRadius: 15,
+              backgroundColor: focused ? '#eff6ff' : 'transparent',
             }}>
-              {Icon && <Icon size={22} color={focused ? '#fff' : 'rgba(255,255,255,0.5)'} />}
+              {Icon && <Icon size={22} color={focused ? '#2563eb' : '#94a3b8'} />}
             </View>
           );
         },
@@ -53,39 +58,25 @@ function HomeTabs() {
           <Text style={{
             fontSize: 10,
             fontWeight: focused ? '700' : '500',
-            color: focused ? '#fff' : 'rgba(255,255,255,0.5)',
-            letterSpacing: 0.5,
-            marginTop: -2,
+            color: focused ? '#2563eb' : '#94a3b8',
+            letterSpacing: 0.4,
+            marginTop: 1,
           }}>
             {en ? tabConfig[route.name]?.en : tabConfig[route.name]?.fr}
           </Text>
         ),
-        tabBarBackground: () => (
-          <View
-            style={{
-              position: 'absolute',
-              top: 0, left: 0, right: 0, bottom: 0,
-              borderRadius: 32,
-              backgroundColor: '#1a1a2e',
-            }}
-          />
-        ),
         tabBarStyle: {
-          position: 'absolute',
-          bottom: 0,
-          left: 20,
-          right: 20,
-          height: 64,
+          height: 66,
           paddingBottom: 8,
           paddingTop: 8,
-          borderTopWidth: 0,
-          backgroundColor: 'transparent',
-          borderRadius: 32,
-          elevation: 12,
+          borderTopWidth: 1,
+          borderTopColor: '#e5e7eb',
+          backgroundColor: '#ffffff',
+          elevation: 8,
           shadowColor: '#000',
-          shadowOffset: { width: 0, height: 8 },
-          shadowOpacity: 0.3,
-          shadowRadius: 16,
+          shadowOffset: { width: 0, height: -2 },
+          shadowOpacity: 0.05,
+          shadowRadius: 8,
         },
       })}
     >
@@ -98,7 +89,7 @@ function HomeTabs() {
 }
 
 export default function AppNavigator() {
-  const { authenticated, loading, language } = useAuth();
+  const { authenticated, loading, language, user } = useAuth();
   const en = language === 'en';
 
   if (loading) return null;
@@ -113,19 +104,25 @@ export default function AppNavigator() {
   return (
     <NavigationContainer ref={navigationRef}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {authenticated ? (
+        {authenticated && user?.mustChangePassword ? (
+          // Signed in with a temporary password from an admin: nothing else until it's replaced
+          <Stack.Screen name="ChooseYourPassword" component={ChangePasswordScreen} />
+        ) : authenticated ? (
           <>
             <Stack.Screen name="MainTabs" component={HomeTabs} />
             <Stack.Screen name="BinDetail" component={BinDetailScreen} options={{ ...detailHeader, title: en ? 'Bin Details' : 'Détails du bac' }} />
             <Stack.Screen name="Chat" component={ChatScreen} />
             <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ ...detailHeader, title: 'Notifications' }} />
             <Stack.Screen name="AssignedReport" component={AssignedReportScreen} options={{ ...detailHeader, title: en ? 'Assigned Report' : 'Signalement assigné' }} />
+            <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ ...detailHeader, title: en ? 'Password' : 'Mot de passe' }} />
+            <Stack.Screen name="Leave" component={LeaveScreen} options={{ ...detailHeader, title: en ? 'Leave' : 'Congé' }} />
+            <Stack.Screen name="OnDemand" component={OnDemandScreen} />
           </>
         ) : (
           <Stack.Screen name="Login" component={LoginScreen} />
         )}
       </Stack.Navigator>
-      {authenticated && <NotificationBanner />}
+      {authenticated && !user?.mustChangePassword && <NotificationBanner />}
     </NavigationContainer>
   );
 }

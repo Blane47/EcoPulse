@@ -14,3 +14,9 @@ export const getDashboardStats = async () => {
   const { data } = await api.get('/activity/dashboard');
   return data;
 };
+
+// Reports, map zone panel and dashboard charts (admin/viewer only)
+export const getAnalytics = async () => {
+  const { data } = await api.get('/activity/analytics');
+  return data;
+};

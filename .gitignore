@@ -6,3 +6,12 @@ dist/
 .DS_Store
 Thumbs.db
 .claude/
+
+# Office temporary lock files
+~$*
+
+# Local tooling artifacts
+.artifacts/
+
+# build-dashboard mod artifact (generated into server/ by an earlier version)
+ecopulse-build-dashboard.html

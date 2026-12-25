@@ -1,19 +1,25 @@
-import { useState } from 'react';
+import { useState, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Layout from './components/layout/Layout';
-import Dashboard from './pages/Dashboard';
-import Bins from './pages/Bins';
-import MapView from './pages/MapView';
-import Collectors from './pages/Collectors';
-import Reports from './pages/Reports';
-import Settings from './pages/Settings';
-import Chat from './pages/Chat';
-import CollectorProfile from './pages/CollectorProfile';
-import CommunityReports from './pages/CommunityReports';
-import Applications from './pages/Applications';
 import Login from './pages/Login';
 import AddBinModal from './components/ui/AddBinModal';
+
+// Pages load on first visit so the initial download stays small (charts and maps are heavy).
+// Layout shows a loading state for them while the sidebar and top bar stay on screen.
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Bins = lazy(() => import('./pages/Bins'));
+const MapView = lazy(() => import('./pages/MapView'));
+const Collectors = lazy(() => import('./pages/Collectors'));
+const Operators = lazy(() => import('./pages/Operators'));
+const OperatorApp = lazy(() => import('./pages/operator/OperatorApp'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Chat = lazy(() => import('./pages/Chat'));
+const CollectorProfile = lazy(() => import('./pages/CollectorProfile'));
+const CommunityReports = lazy(() => import('./pages/CommunityReports'));
+const Applications = lazy(() => import('./pages/Applications'));
+const Leave = lazy(() => import('./pages/Leave'));
 
 function ProtectedRoute({ children }) {
   const { authenticated } = useAuth();
@@ -27,6 +33,8 @@ function AppRoutes() {
   return (
     <>
       <Routes>
+        {/* Private operator portal — its own auth, separate from the admin area */}
+        <Route path="/operator/*" element={<OperatorApp />} />
         <Route path="/login" element={authenticated ? <Navigate to="/" /> : <Login />} />
         <Route
           element={
@@ -40,6 +48,8 @@ function AppRoutes() {
           <Route path="/map" element={<MapView />} />
           <Route path="/collectors" element={<Collectors />} />
           <Route path="/collectors/:id" element={<CollectorProfile />} />
+          <Route path="/operators" element={<Operators />} />
+          <Route path="/leave" element={<Leave />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/community-reports" element={<CommunityReports />} />
           <Route path="/applications" element={<Applications />} />

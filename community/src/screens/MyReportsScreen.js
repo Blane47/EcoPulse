@@ -5,9 +5,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useZone } from '../context/ZoneContext';
 import { colors, shadows } from '../theme';
 import api from '../api/axios';
-import TealHeader from '../components/TealHeader';
-import { BellIcon, RecycleIcon, MapPinIcon, StarOutlineIcon, StarIcon, ShieldCheckIcon, TrophyIcon } from '../components/Icons';
+import { BellIcon, RecycleIcon, MapPinIcon, StarOutlineIcon, StarIcon, ShieldCheckIcon, TrophyIcon, ArrowLeftIcon, UserIcon, WarningIcon } from '../components/Icons';
 import { CollectionIcon, ReportIcon } from '../components/TabIcons';
+
+const BLUE = '#2563eb';
 
 const TABS = ['Notifications', 'My Reports'];
 
@@ -61,10 +62,13 @@ export default function MyReportsScreen({ navigation, route }) {
     }, [fetchReports, fetchAnnouncements])
   );
 
+  const collectedCount = reports.filter((r) => r.status === 'collected').length;
+
   const statusConfig = {
     pending: { label: en ? 'Pending' : 'En attente', color: colors.warning },
     reviewed: { label: en ? 'Under Review' : 'En cours', color: '#3b82f6' },
     assigned: { label: en ? 'Collector Assigned' : 'Collecteur Assigné', color: '#8b5cf6' },
+    awaiting_review: { label: en ? 'Cleanup under review' : 'Nettoyage en vérification', color: '#d97706' },
     collected: { label: en ? 'Collected' : 'Collecté', color: colors.accent },
   };
 
@@ -75,24 +79,29 @@ export default function MyReportsScreen({ navigation, route }) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <TealHeader
-        title={en ? 'Updates' : 'Mises à jour'}
-        subtitle={en ? 'Stay updated with your local impact' : 'Restez informé de votre impact local'}
-      />
+      {/* App bar */}
+      <View style={styles.appBar}>
+        <View style={styles.appBarLeft}>
+          <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.7}><ArrowLeftIcon size={22} color={colors.text} /></TouchableOpacity>
+          <Text style={styles.appBarTitle}>{en ? 'Updates' : 'Mises à jour'}</Text>
+        </View>
+        <View style={styles.avatar}><UserIcon size={18} color="#fff" /></View>
+      </View>
 
-      {/* Tabs */}
-      <View style={[styles.tabsRow, { borderBottomColor: colors.cardBorder }]}>
-        {TABS.map((tab) => (
-          <TouchableOpacity
-            key={tab}
-            style={[styles.tab, activeTab === tab && { borderBottomColor: colors.accent }]}
-            onPress={() => setActiveTab(tab)}
-          >
-            <Text style={[styles.tabText, { color: colors.textMuted }, activeTab === tab && { color: colors.text, fontWeight: '700' }]}>
-              {tab}
-            </Text>
-          </TouchableOpacity>
-        ))}
+      {/* Segmented tabs */}
+      <View style={styles.segment}>
+        {[
+          { key: 'My Reports', label: en ? 'My Reports' : 'Signalements', Icon: WarningIcon },
+          { key: 'Notifications', label: en ? 'Alerts' : 'Alertes', Icon: BellIcon },
+        ].map((t) => {
+          const on = activeTab === t.key;
+          return (
+            <TouchableOpacity key={t.key} style={[styles.segBtn, on && styles.segActive]} onPress={() => setActiveTab(t.key)} activeOpacity={0.8}>
+              <t.Icon size={16} color={on ? BLUE : colors.textSecondary} />
+              <Text style={[styles.segText, on && styles.segTextActive]}>{t.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       {activeTab === 'My Reports' ? (
@@ -142,12 +151,19 @@ export default function MyReportsScreen({ navigation, route }) {
             return (
               <View style={[styles.reportCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
                 {item.photo ? (
-                  <Image source={{ uri: item.photo }} style={styles.reportPhoto} />
+                  <Image source={{ uri: item.photo }} style={styles.reportPhoto} accessibilityLabel={en ? 'Your photo' : 'Votre photo'} />
                 ) : (
                   <View style={[styles.reportImagePlaceholder, { backgroundColor: colors.background }]}>
                     <CollectionIcon size={28} color={colors.textMuted} />
                   </View>
                 )}
+                {/* Collector's photo of the cleaned spot, shared once the municipality approved it */}
+                {item.proof?.photo ? (
+                  <View>
+                    <Image source={{ uri: item.proof.photo }} style={[styles.reportPhoto, styles.afterPhoto]} accessibilityLabel={en ? 'Cleaned spot' : 'Endroit nettoyé'} />
+                    <Text style={styles.afterLabel}>{en ? 'AFTER' : 'APRÈS'}</Text>
+                  </View>
+                ) : null}
                 <View style={styles.reportInfo}>
                   <Text style={[styles.reportLocation, { color: colors.text }]}>{item.location}</Text>
                   <Text style={[styles.reportDate, { color: colors.textSecondary }]}>{formatDate(item.createdAt)}</Text>
@@ -157,14 +173,14 @@ export default function MyReportsScreen({ navigation, route }) {
             );
           }}
           ListFooterComponent={
-            reports.length > 0 ? (
+            collectedCount > 0 ? (
               <View style={styles.impactCard}>
                 <View style={styles.impactOverlay}>
                   <CollectionIcon size={40} color="#fff" />
                   <Text style={styles.impactText}>
                     {en
-                      ? `Your reports helped collect ${reports.length} bins this month 🏆`
-                      : `Vos signalements ont aidé à collecter ${reports.length} bacs ce mois-ci 🏆`}
+                      ? `Your reports got ${collectedCount} ${collectedCount === 1 ? 'spot' : 'spots'} cleaned`
+                      : `Vos signalements ont permis de nettoyer ${collectedCount} ${collectedCount === 1 ? 'endroit' : 'endroits'}`}
                   </Text>
                 </View>
               </View>
@@ -288,6 +304,17 @@ export default function MyReportsScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
 
+  appBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, height: 60, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eef2f9' },
+  appBarLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  backBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  appBarTitle: { fontSize: 19, fontWeight: '800', color: colors.text },
+  avatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: BLUE, alignItems: 'center', justifyContent: 'center' },
+  segment: { flexDirection: 'row', backgroundColor: '#e2e8f0', borderRadius: 12, padding: 4, marginHorizontal: 16, marginTop: 14, marginBottom: 6 },
+  segBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 9, borderRadius: 9 },
+  segActive: { backgroundColor: '#fff', shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
+  segText: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },
+  segTextActive: { color: BLUE },
+
   // Tabs
   tabsRow: {
     flexDirection: 'row',
@@ -356,6 +383,19 @@ const styles = StyleSheet.create({
     height: 56,
     borderRadius: 12,
   },
+  afterPhoto: { borderWidth: 2, borderColor: '#22c55e' },
+  afterLabel: {
+    position: 'absolute',
+    bottom: 3,
+    alignSelf: 'center',
+    fontSize: 8,
+    fontWeight: '800',
+    color: '#fff',
+    backgroundColor: '#16a34a',
+    paddingHorizontal: 4,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
   reportImagePlaceholder: {
     width: 56,
     height: 56,
@@ -373,7 +413,7 @@ const styles = StyleSheet.create({
   impactCard: {
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#1a472a',
+    backgroundColor: '#0b3a66',
     marginTop: 10,
   },
   impactOverlay: {

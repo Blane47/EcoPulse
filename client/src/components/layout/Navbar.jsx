@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Search, Bell, Menu } from 'lucide-react';
+import { Search, Bell, Menu, X } from 'lucide-react';
 import NotificationDropdown from '../ui/NotificationDropdown';
+import GlobalSearch from './GlobalSearch';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
 
@@ -10,22 +11,28 @@ export default function Navbar({ onMenuClick }) {
     ? user.name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()
     : 'U';
   const [notifOpen, setNotifOpen] = useState(false);
+  // Phones: the search box opens in a bar under the header
+  const [mobileSearch, setMobileSearch] = useState(false);
   const [notifCount, setNotifCount] = useState(0);
 
   useEffect(() => {
     const fetchCount = async () => {
       try {
-        const [binsRes, reportsRes, collectorsRes, chatsRes] = await Promise.all([
+        const [binsRes, reportsRes, collectorsRes, chatsRes, leaveRes] = await Promise.all([
           api.get('/bins/stats'),
           api.get('/reports'),
           api.get('/collectors'),
           api.get('/chat'),
+          // Admin-only; a refusal mustn't zero the whole count
+          api.get('/leave', { params: { status: 'pending' } }).catch(() => ({ data: { leaves: [] } })),
         ]);
         const critical = binsRes.data.critical + binsRes.data.warning;
-        const pending = reportsRes.data.filter(r => r.status === 'pending').length;
+        // New reports, and collectors' proof photos waiting for an admin's review
+        const reportsToHandle = reportsRes.data.filter(r => r.status === 'pending' || r.status === 'awaiting_review').length;
         const unavailable = collectorsRes.data.filter(c => c.status === 'on-leave' || c.status === 'inactive').length;
         const unreadChats = chatsRes.data.filter(c => c.unread > 0).length;
-        setNotifCount(critical + pending + unavailable + unreadChats);
+        const leaveRequests = leaveRes.data.leaves.length;
+        setNotifCount(critical + reportsToHandle + unavailable + unreadChats + leaveRequests);
       } catch {
         // ignore
       }
@@ -46,20 +53,29 @@ export default function Navbar({ onMenuClick }) {
       </div>
 
       {/* Search */}
-      <div className="relative w-80 hidden md:block">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-        <input
-          type="text"
-          placeholder="Search bin ID, location or collector..."
-          className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-card-border rounded-lg text-sm text-gray-600 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent"
-        />
-      </div>
+      <GlobalSearch className="w-80 hidden md:block" />
+      {mobileSearch && (
+        <div className="absolute left-0 right-0 top-full flex items-center gap-2 p-3 bg-white border-b border-card-border shadow-sm md:hidden">
+          <GlobalSearch className="flex-1" autoFocus onDone={() => setMobileSearch(false)} />
+          <button onClick={() => setMobileSearch(false)} className="p-2 text-gray-500" aria-label="Close search">
+            <X size={18} />
+          </button>
+        </div>
+      )}
 
       {/* Right side */}
       <div className="flex items-center gap-3 sm:gap-4">
+        <button
+          onClick={() => setMobileSearch((v) => !v)}
+          className="p-2 text-gray-400 hover:text-gray-600 md:hidden"
+          aria-label="Search"
+        >
+          <Search size={20} />
+        </button>
         <div className="relative">
           <button
             onClick={() => setNotifOpen(!notifOpen)}
+            aria-label="Notifications"
             className="relative p-2 text-gray-400 hover:text-gray-600 transition-colors"
           >
             <Bell size={20} />

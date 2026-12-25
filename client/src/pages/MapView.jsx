@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import Badge from '../components/ui/Badge';
 import { getBins, collectBin } from '../api/bins';
-import { zoneOverview } from '../data/mockData';
+import { getAnalytics } from '../api/activity';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 
@@ -42,6 +42,11 @@ export default function MapView() {
   const [filter, setFilter] = useState('all');
   const [collectingId, setCollectingId] = useState(null);
   const [collectError, setCollectError] = useState({ id: null, message: '' });
+  const [zones, setZones] = useState([]);
+
+  const loadZones = () => getAnalytics()
+    .then((d) => setZones(d.zones || []))
+    .catch((err) => console.error('Zone overview fetch error:', err));
 
   useEffect(() => {
     const fetchBins = async () => {
@@ -53,6 +58,7 @@ export default function MapView() {
       }
     };
     fetchBins();
+    loadZones();
   }, []);
 
   const handleMarkCollected = async (id) => {
@@ -64,6 +70,7 @@ export default function MapView() {
       setBins((prev) => prev.map((b) => (b._id === id
         ? { ...b, fillLevel: updated.fillLevel, status: updated.status, lastCollected: updated.lastCollected }
         : b)));
+      loadZones();
     } catch (err) {
       setCollectError({ id, message: err.response?.data?.message || 'Could not mark this bin as collected.' });
     } finally {
@@ -159,24 +166,30 @@ export default function MapView() {
       <div className="bg-white border-t md:border-t-0 md:border-l border-gray-200 p-5 md:w-[300px] md:shrink-0 md:overflow-y-auto">
         {/* Tailwind classes (not inline colours) so the dark theme applies */}
         <h2 className="text-sm font-bold text-gray-900 mb-1">Zone Overview</h2>
-        <p className="text-xs text-gray-400 mb-5">Real-time municipality health</p>
+        <p className="text-xs text-gray-400 mb-5">Live from bin fill levels and open reports</p>
 
         <div className="flex flex-col gap-4">
-          {zoneOverview.map((zone) => (
-            <div key={zone.name} className="border border-gray-200 rounded-xl p-4">
+          {zones.map((zone) => (
+            <div key={zone.zone} className="border border-gray-200 rounded-xl p-4">
               <div className="flex justify-between items-center mb-2">
-                <h3 className="text-sm font-semibold text-gray-900">{zone.name}</h3>
-                <Badge variant={statusVariant(zone.status)}>{zone.alertCount} Alerts</Badge>
+                <h3 className="text-sm font-semibold text-gray-900">{zone.zone}</h3>
+                <Badge variant={statusVariant(zone.status)}>{zone.alerts} {zone.alerts === 1 ? 'Alert' : 'Alerts'}</Badge>
               </div>
-              <p className="text-xs text-gray-500 mb-2">Total Bins: {zone.totalBins}</p>
-              <div className="flex items-center gap-2">
+              <p className="text-xs text-gray-500 mb-1">
+                {zone.totalBins} bins · avg fill {zone.avgFill}%
+              </p>
+              <p className="text-xs text-gray-400 mb-2">
+                {zone.critical} critical · {zone.warning} warning · {zone.openReports} open {zone.openReports === 1 ? 'report' : 'reports'}
+              </p>
+              <div className="flex items-center gap-2" title="Share of bins below 80% full">
                 <div className="flex-1 bg-gray-100 rounded-full h-2 overflow-hidden">
-                  <div className="h-2 rounded-full bg-accent" style={{ width: `${zone.efficiency}%` }} />
+                  <div className="h-2 rounded-full bg-accent" style={{ width: `${zone.health}%` }} />
                 </div>
-                <span className="text-xs font-semibold text-gray-700">{zone.efficiency}%</span>
+                <span className="text-xs font-semibold text-gray-700">{zone.health}%</span>
               </div>
             </div>
           ))}
+          {zones.length === 0 && <p className="text-xs text-gray-400">No zone data yet.</p>}
         </div>
       </div>
     </div>
