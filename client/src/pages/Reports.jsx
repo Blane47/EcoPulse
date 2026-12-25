@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Download, FileText, BarChart3, TrendingUp, AlertTriangle, Truck } from 'lucide-react';
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
@@ -8,11 +8,11 @@ import StatCard from '../components/ui/StatCard';
 import Badge from '../components/ui/Badge';
 import { getCollectors } from '../api/collectors';
 import { getBins } from '../api/bins';
+import { getAnalytics } from '../api/activity';
 import { toCsv, downloadCsv } from '../utils/csv';
-import {
-  reportKPIs, dailyCollectionTrends, binTypeDistribution,
-  overdueBinsByZone, collectors,
-} from '../data/mockData';
+
+// Waste-category colours (semantic, so not the brand blue)
+const TYPE_COLORS = { Recyclable: '#22c55e', Organic: '#f59e0b', General: '#6b7280' };
 
 // GET /bins is paginated; walk every page so the export has all bins
 const fetchAllBins = async () => {
@@ -27,8 +27,31 @@ const fetchAllBins = async () => {
 export default function Reports() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [data, setData] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
-  // The charts and KPIs below are sample data, so the CSV is built from live collectors and bins instead
+  useEffect(() => {
+    getAnalytics()
+      .then(setData)
+      .catch((err) => setLoadError(err.response?.data?.message || 'Could not load analytics. Check your connection and refresh.'));
+  }, []);
+
+  const totals = data?.totals;
+  const dash = (v, fmt = (x) => x) => (v === undefined ? '—' : fmt(v));
+  const binTotal = (data?.binTypes || []).reduce((n, t) => n + t.count, 0);
+  const binTypes = (data?.binTypes || []).map((t) => ({
+    name: t.type,
+    value: binTotal ? Math.round((100 * t.count) / binTotal) : 0,
+    count: t.count,
+    color: TYPE_COLORS[t.type] || '#9ca3af',
+  }));
+  const zones = data?.zones || [];
+  const maxOverdue = Math.max(1, ...zones.map((z) => z.critical));
+  const range = data?.daily?.length
+    ? `${new Date(`${data.daily[0].date}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${new Date(`${data.daily.at(-1).date}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
+    : 'Last 7 days';
+
+  // The CSV carries the raw collector and bin records behind the charts
   const handleDownloadCsv = async () => {
     setExporting(true);
     setExportError('');
@@ -91,30 +114,34 @@ export default function Reports() {
         </div>
       </div>
 
+      {loadError && (
+        <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{loadError}</p>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
         <StatCard
           icon={<BarChart3 size={20} />}
           label="Total Collections"
-          value={reportKPIs.totalCollections.toLocaleString()}
+          value={dash(totals?.totalCollections, (v) => v.toLocaleString())}
           color="green"
         />
         <StatCard
           icon={<TrendingUp size={20} />}
           label="Avg Fill"
-          value={`${reportKPIs.avgFill}%`}
+          value={dash(totals?.avgFill, (v) => `${v}%`)}
           color="blue"
         />
         <StatCard
           icon={<AlertTriangle size={20} />}
           label="Zones at Risk"
-          value={reportKPIs.zonesAtRisk}
+          value={dash(totals?.zonesAtRisk, (v) => `${v} of ${zones.length}`)}
           color="yellow"
         />
         <StatCard
           icon={<Truck size={20} />}
-          label="Total Collected"
-          value={reportKPIs.totalCollected}
+          label="Collections (7 days)"
+          value={dash(totals?.collections7d)}
           color="green"
         />
       </div>
@@ -124,12 +151,12 @@ export default function Reports() {
         {/* Daily Collection Trends */}
         <div className="lg:col-span-2 bg-white rounded-card border border-card-border p-5">
           <h2 className="text-sm font-semibold text-gray-900 mb-1">Daily Collection Trends</h2>
-          <p className="text-xs text-gray-400 mb-4">Scheduled vs actual performance — March 2025</p>
+          <p className="text-xs text-gray-400 mb-4">Bins collected vs bins due on the schedule · {range}</p>
           <ResponsiveContainer width="100%" height={260}>
-            <LineChart data={dailyCollectionTrends}>
+            <LineChart data={data?.daily || []}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="day" tick={{ fontSize: 12 }} />
-              <YAxis tick={{ fontSize: 12 }} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
               <Tooltip />
               <Legend />
               <Line
@@ -143,7 +170,7 @@ export default function Reports() {
               <Line
                 type="monotone"
                 dataKey="scheduled"
-                stroke="#e5e7eb"
+                stroke="#93c5fd"
                 strokeWidth={2}
                 strokeDasharray="5 5"
                 dot={false}
@@ -156,11 +183,11 @@ export default function Reports() {
         {/* Bin Type Distribution */}
         <div className="bg-white rounded-card border border-card-border p-5">
           <h2 className="text-sm font-semibold text-gray-900 mb-1">Bin Type Distribution</h2>
-          <p className="text-xs text-gray-400 mb-4">Waste category breakdown</p>
+          <p className="text-xs text-gray-400 mb-4">{binTotal} bins by waste category</p>
           <ResponsiveContainer width="100%" height={200}>
             <PieChart>
               <Pie
-                data={binTypeDistribution}
+                data={binTypes}
                 cx="50%"
                 cy="50%"
                 innerRadius={55}
@@ -168,15 +195,15 @@ export default function Reports() {
                 paddingAngle={3}
                 dataKey="value"
               >
-                {binTypeDistribution.map((entry) => (
+                {binTypes.map((entry) => (
                   <Cell key={entry.name} fill={entry.color} />
                 ))}
               </Pie>
-              <Tooltip />
+              <Tooltip formatter={(value, name, item) => [`${item.payload.count} bins (${value}%)`, name]} />
             </PieChart>
           </ResponsiveContainer>
           <div className="flex justify-center gap-4 mt-2">
-            {binTypeDistribution.map((item) => (
+            {binTypes.map((item) => (
               <div key={item.name} className="flex items-center gap-1.5">
                 <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }} />
                 <span className="text-xs text-gray-500">{item.name} {item.value}%</span>
@@ -191,19 +218,17 @@ export default function Reports() {
         {/* Overdue Bins by Zone */}
         <div className="bg-white rounded-card border border-card-border p-5">
           <h2 className="text-sm font-semibold text-gray-900 mb-1">Overdue Bins by Zone</h2>
-          <p className="text-xs text-gray-400 mb-4">Real-time alerts for collection delay</p>
+          <p className="text-xs text-gray-400 mb-4">Bins 80% full or more, waiting for collection</p>
           <div className="space-y-3">
-            {overdueBinsByZone.map((zone) => (
+            {zones.map((zone) => (
               <div key={zone.zone} className="flex items-center gap-3">
                 <span className="text-sm text-gray-700 w-28">{zone.zone}</span>
                 <div className="flex-1 bg-gray-100 rounded-full h-5 overflow-hidden">
-                  <div
-                    className="bg-critical h-5 rounded-full flex items-center justify-end pr-2"
-                    style={{ width: `${(zone.bins / 10) * 100}%` }}
-                  >
-                    <span className="text-[10px] text-white font-medium">{zone.bins} Bins</span>
-                  </div>
+                  {zone.critical > 0 && (
+                    <div className="bg-critical h-5 rounded-full" style={{ width: `${(zone.critical / maxOverdue) * 100}%` }} />
+                  )}
                 </div>
+                <span className="text-xs font-medium text-gray-600 w-12 text-right">{zone.critical} {zone.critical === 1 ? 'bin' : 'bins'}</span>
               </div>
             ))}
           </div>
@@ -212,7 +237,7 @@ export default function Reports() {
         {/* Collector Performance */}
         <div className="bg-white rounded-card border border-card-border p-5">
           <h2 className="text-sm font-semibold text-gray-900 mb-1">Collector Performance</h2>
-          <p className="text-xs text-gray-400 mb-4">Efficiency metrics for this month</p>
+          <p className="text-xs text-gray-400 mb-4">Municipal collectors · bins assigned and collections this month</p>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-card-border">
@@ -223,11 +248,11 @@ export default function Reports() {
               </tr>
             </thead>
             <tbody>
-              {collectors.map((c) => (
-                <tr key={c.id} className="border-b border-card-border last:border-0">
+              {(data?.collectors || []).map((c) => (
+                <tr key={c._id} className="border-b border-card-border last:border-0">
                   <td className="py-2.5 text-gray-700">{c.name.split(' ')[0]} {c.name.split(' ')[1]?.[0]}.</td>
-                  <td className="py-2.5 text-gray-600">{c.bins}</td>
-                  <td className="py-2.5 text-gray-600">{c.month}</td>
+                  <td className="py-2.5 text-gray-600">{c.binsAssigned}</td>
+                  <td className="py-2.5 text-gray-600">{c.collectionsMonth}</td>
                   <td className="py-2.5">
                     <Badge variant={c.efficiency >= 90 ? 'success' : c.efficiency >= 80 ? 'warning' : 'danger'}>
                       {c.efficiency}%

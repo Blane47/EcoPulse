@@ -23,6 +23,17 @@ const addDays = (day, n) => {
   return date.toISOString().slice(0, 10);
 };
 
+// The instant a calendar day begins in the municipality's time zone
+const dayStart = (day) => {
+  const utc = new Date(`${day}T00:00:00Z`);
+  const wallInZone = new Date(utc.toLocaleString('en-US', { timeZone: TIME_ZONE }));
+  const wallInUtc = new Date(utc.toLocaleString('en-US', { timeZone: 'UTC' }));
+  return new Date(utc.getTime() - (wallInZone - wallInUtc));
+};
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const weekdayOf = (day) => WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()];
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // "12 Oct" or "12 Oct – 15 Oct" (English; apps format dates themselves)
@@ -31,4 +42,4 @@ const formatRange = (start, end) => {
   return start === end ? fmt(start) : `${fmt(start)} – ${fmt(end)}`;
 };
 
-module.exports = { today, isDay, daysInclusive, addDays, formatRange };
+module.exports = { today, isDay, daysInclusive, addDays, dayStart, weekdayOf, formatRange };

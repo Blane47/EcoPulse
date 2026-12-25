@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X, Upload, MapPin, Leaf, Recycle, Trash2 } from 'lucide-react';
-import { zones } from '../../data/mockData';
+import { zones } from '../../constants/zones';
 
 export default function AddBinModal({ isOpen, onClose }) {
   const [formData, setFormData] = useState({

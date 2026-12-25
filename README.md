@@ -140,12 +140,12 @@ GitHub Actions runs these on every push, along with the dashboard's lint and bui
 
 ## Project status
 
-Working end to end: reporting, assignment, collector notifications, proof-of-collection photos reviewed by an admin, chat, schedules, collector applications with email sign-in, leave requests, and the responsive dashboard.
+Working end to end: reporting, assignment, collector notifications, proof-of-collection photos reviewed by an admin, chat, schedules, collector applications with email sign-in, leave requests, and the responsive dashboard with live analytics.
 
 Known limitations and next steps:
 - Collector notifications arrive while the app is open (polled every 30 s). Push notifications when the app is closed need a development build and Firebase, and are the next step.
 - Resident identity is tied to the device rather than verified by SMS. An SMS one-time code would be stronger but needs a paid SMS provider.
-- The **Reports & Analytics** page, the map's zone overview panel and the dashboard's trend percentages currently show sample data from `client/src/data/mockData.js`; the other dashboard figures are live.
+- Collector efficiency scores on the Reports page are stored per collector, not yet calculated from collection history. Every other dashboard, Reports and map figure is computed live (`GET /api/activity/analytics`).
 
 ## Documentation
 

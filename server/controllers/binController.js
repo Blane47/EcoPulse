@@ -1,4 +1,6 @@
 const Bin = require('../models/Bin');
+const Activity = require('../models/Activity');
+const Collector = require('../models/Collector');
 const { isCollector } = require('../middleware/auth');
 const { escapeRegex } = require('../utils/escapeRegex');
 const { getDistanceMeters } = require('../utils/geo');
@@ -123,6 +125,14 @@ exports.collectBin = async (req, res, next) => {
     bin.lastCollected = new Date();
     if (photo) bin.photo = photo;
     await bin.save();
+
+    // Record the collection so the dashboard counts it. Credit the collector who did it,
+    // or the bin's assigned collector when an admin marks it from the dashboard.
+    const collectorId = isCollector(req.user) ? req.user._id : bin.assignedCollector;
+    if (collectorId) {
+      await Activity.create({ collector: collectorId, bin: bin._id, zone: bin.zone, action: 'collected', status: 'completed' });
+      await Collector.updateOne({ _id: collectorId }, { $inc: { collectionsToday: 1, collectionsMonth: 1 } });
+    }
 
     res.json(bin);
   } catch (error) {

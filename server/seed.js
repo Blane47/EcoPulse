@@ -11,7 +11,7 @@ const Notification = require('./models/Notification');
 const LeaveRequest = require('./models/LeaveRequest');
 const Operator = require('./models/Operator');
 const PickupRequest = require('./models/PickupRequest');
-const { today, addDays } = require('./utils/dates');
+const { today, addDays, dayStart, weekdayOf } = require('./utils/dates');
 const { computeFee } = require('./utils/pricing');
 
 const seedData = async () => {
@@ -88,19 +88,34 @@ const seedData = async () => {
     ]);
     console.log(`${bins.length} bins created`);
 
-    // Create sample activities
+    // A week of collection history, so the dashboard charts have real data. Each zone
+    // is collected on its schedule days (matching the schedules below); a few bins are
+    // missed so "actual" sits below "scheduled" some days.
+    const collectionDays = {
+      Molyko: ['Monday', 'Wednesday', 'Friday'],
+      'Great Soppo': ['Tuesday', 'Thursday', 'Saturday'],
+      Bonduma: ['Monday', 'Thursday', 'Saturday'],
+      'Buea Town': ['Tuesday', 'Friday', 'Saturday'],
+    };
     const activities = [];
-    for (let i = 0; i < 5; i++) {
-      activities.push({
-        collector: collectors[i]._id,
-        bin: bins[i]._id,
-        zone: bins[i].zone,
-        action: 'collected',
-        status: 'completed',
+    for (let back = 6; back >= 0; back--) {
+      const dayStr = addDays(today(), -back);
+      const weekday = weekdayOf(dayStr);
+      const startsAt = dayStart(dayStr);
+      let k = 0;
+      bins.forEach((bin, i) => {
+        if (!collectionDays[bin.zone].includes(weekday) || (back + i) % 5 === 0) return;
+        // Past days: from 8 am in 25-minute steps; today: spread over the last few hours
+        const at = back === 0
+          ? new Date(Date.now() - (k + 1) * 35 * 60000)
+          : new Date(startsAt.getTime() + (8 * 60 + k * 25) * 60000);
+        k++;
+        activities.push({ collector: bin.assignedCollector, bin: bin._id, zone: bin.zone, action: 'collected', status: 'completed', createdAt: at, updatedAt: at });
       });
     }
-    await Activity.insertMany(activities);
-    console.log(`${activities.length} activities created`);
+    // Raw insert keeps the back-dated timestamps (Mongoose would stamp them with now)
+    if (activities.length) await Activity.collection.insertMany(activities);
+    console.log(`${activities.length} activities created (last 7 days)`);
 
     // Create schedules for each zone
     const schedules = await Schedule.insertMany([

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import { zones } from '../../data/mockData';
+import { zones } from '../../constants/zones';
 import { createCollector } from '../../api/collectors';
 
 const emptyForm = () => ({ name: '', email: '', phone: '', truck: '', zone: '', status: 'active' });

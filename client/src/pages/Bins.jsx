@@ -4,7 +4,7 @@ import { Plus, X } from 'lucide-react';
 import Badge from '../components/ui/Badge';
 import ProgressBar from '../components/ui/ProgressBar';
 import { getBins } from '../api/bins';
-import { zones } from '../data/mockData';
+import { zones } from '../constants/zones';
 
 export default function Bins({ onAddBin }) {
   const [binsData, setBinsData] = useState([]);
