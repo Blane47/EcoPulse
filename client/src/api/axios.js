@@ -16,11 +16,13 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Handle 401 responses (expired/invalid token)
+// Handle 401 responses (expired/invalid token). A failed sign-in is also a 401, but
+// there is no session to end; the login page shows the server's message instead.
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const isSignIn = error.config?.url?.includes('/auth/login');
+    if (error.response?.status === 401 && !isSignIn) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.location.href = '/login';
