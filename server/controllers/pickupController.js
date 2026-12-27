@@ -28,6 +28,17 @@ exports.createPickup = async (req, res, next) => {
       return res.status(400).json({ message: 'Invalid load size' });
     }
 
+    // Door-to-door: the worker needs somewhere to go. GPS is attached when the phone has it.
+    const address = typeof location?.address === 'string' ? location.address.trim() : '';
+    if (address.length < 3) {
+      return res.status(400).json({ message: 'Add your address or a landmark so the worker can find you' });
+    }
+    const zones = PickupRequest.schema.path('location.zone').enumValues;
+    const lat = Number(location?.lat);
+    const lng = Number(location?.lng);
+    const hasGps = location?.lat != null && location?.lng != null && Number.isFinite(lat) && Number.isFinite(lng)
+      && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+
     const operator = await Operator.findById(operatorId);
     if (!operator) return res.status(404).json({ message: 'Operator not found' });
     if (operator.status !== 'approved' || !operator.acceptingRequests) {
@@ -45,7 +56,11 @@ exports.createPickup = async (req, res, next) => {
       residentName: req.body.residentName?.trim() || resident.name,
       phone: req.body.phone || resident.phone,
       operator: operator._id,
-      location: location || {},
+      location: {
+        address: address.slice(0, 200),
+        zone: zones.includes(location?.zone) ? location.zone : (zones.includes(resident.zone) ? resident.zone : undefined),
+        ...(hasGps ? { lat, lng } : {}),
+      },
       note,
       wasteType: wasteType || 'household',
       loadSize: loadSize || 'medium',
@@ -78,7 +93,10 @@ exports.getPickupById = async (req, res, next) => {
     const pickup = await PickupRequest.findById(req.params.id)
       .populate('operator', 'businessName logoUrl phone')
       .populate('collector', 'name phone');
-    if (!pickup) return res.status(404).json({ message: 'Pickup request not found' });
+    // Another operator's job looks the same as a missing one
+    if (!pickup || String(pickup.operator?._id || pickup.operator) !== String(req.operator._id)) {
+      return res.status(404).json({ message: 'Pickup request not found' });
+    }
     res.json(pickup);
   } catch (error) {
     next(error);

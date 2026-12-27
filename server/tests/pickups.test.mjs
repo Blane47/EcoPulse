@@ -66,4 +66,28 @@ if (other.status === 200) {
     [403, 400].includes((await req('PATCH', `/pickups/${pickupId}/advance`, { token: other.data.token, body: { status: 'en_route' } })).status));
 }
 
+// --- Location: a door-to-door job must say where to go; GPS is kept when sent
+check('pickup without an address is refused (400)',
+  (await req('POST', '/pickups', { device, body: { operator: tvId, wasteType: 'household', location: { zone: 'Molyko', address: '  ' } } })).status === 400);
+r = await req('POST', '/pickups', { device, body: { operator: tvId, wasteType: 'garden', loadSize: 'small', location: { zone: 'Molyko', address: 'Blue gate, UB Junction', lat: 4.1549, lng: 9.2986 } } });
+check('address and GPS are stored', r.status === 201 && r.data.location.address === 'Blue gate, UB Junction' && r.data.location.lat === 4.1549 && r.data.location.lng === 9.2986);
+const gpsPickup = r.data._id;
+r = await req('POST', '/pickups', { device, body: { operator: tvId, wasteType: 'garden', location: { zone: 'Nowhere', address: 'Near the church', lat: 'abc' } } });
+check('bad zone falls back to the resident\'s zone; junk GPS dropped', r.status === 201 && r.data.location.zone === 'Molyko' && r.data.location.lat === undefined);
+
+// --- Single-pickup lookup carries personal details: owning operator only
+check('pickup details need an operator token (401)', (await req('GET', `/pickups/${gpsPickup}`)).status === 401);
+check("another operator can't read the details (404)", (await req('GET', `/pickups/${gpsPickup}`, { token: op2Token })).status === 404);
+check('owning operator reads the details', (await req('GET', `/pickups/${gpsPickup}`, { token: tvToken })).data?.phone === `+237${phone}`);
+
+// --- Rating a completed pickup
+const opBefore = (await req('GET', '/operators/me', { token: tvToken })).data;
+check('rating out of range refused (400)', (await req('POST', `/pickups/${pickupId}/rate`, { device, body: { stars: 7 } })).status === 400);
+check("another resident can't rate it", (await req('POST', `/pickups/${pickupId}/rate`, { device: 'f'.repeat(64), body: { stars: 1 } })).status >= 400);
+r = await req('POST', `/pickups/${pickupId}/rate`, { device, body: { stars: 4, comment: 'On time' } });
+check('resident rates the completed pickup', r.status === 200 && r.data.rating?.stars === 4);
+const opAfter = (await req('GET', '/operators/me', { token: tvToken })).data;
+check('operator review count goes up by one', (opAfter.operator || opAfter).reviewCount === (opBefore.operator || opBefore).reviewCount + 1);
+check("can't rate a pickup that isn't completed", (await req('POST', `/pickups/${gpsPickup}/rate`, { device, body: { stars: 5 } })).status === 400);
+
 done();

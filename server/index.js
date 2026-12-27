@@ -1,5 +1,7 @@
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 require('dotenv').config();
 
 const connectDB = require('./config/db');
@@ -25,9 +27,32 @@ const { startLeaveScheduler } = require('./utils/leaveStatus');
 
 const app = express();
 
-// Middleware
-app.use(cors());
+// App Runner (and CloudFront) sit in front of the API, so trust one proxy hop for req.ip
+app.set('trust proxy', 1);
+
+// Security headers. The API serves JSON only; CORP is relaxed because the dashboard
+// and apps call it from other origins.
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+
+// CORS_ORIGINS (comma-separated, e.g. the dashboard's CloudFront URL) limits which
+// websites may call the API. Unset = allow any, for local development. The phone apps
+// are not browsers, so CORS never applies to them.
+const corsOrigins = (process.env.CORS_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean);
+app.use(cors(corsOrigins.length ? { origin: corsOrigins } : undefined));
 app.use(express.json({ limit: '10mb' }));
+
+// Slow down password guessing: 10 failed sign-ins per account per IP per 15 minutes.
+// Successful sign-ins don't count, so normal use is never blocked.
+const signInLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: Number(process.env.SIGNIN_FAILURE_LIMIT) || 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}:${String(req.body?.email || '').trim().toLowerCase()}`,
+  message: { message: 'Too many failed sign-in attempts. Wait 15 minutes and try again.' },
+});
+app.use(['/api/auth/login', '/api/auth/collector-login', '/api/operators/login'], signInLimiter);
 
 // Routes
 app.use('/api/auth', authRoutes);

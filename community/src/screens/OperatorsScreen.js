@@ -3,6 +3,7 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, RefreshControl,
   Modal, TextInput, Alert, ActivityIndicator,
 } from 'react-native';
+import * as Location from 'expo-location';
 import { useZone } from '../context/ZoneContext';
 import { colors } from '../theme';
 import {
@@ -42,6 +43,12 @@ const STATUS_STYLE = {
 };
 
 const fcfa = (n) => `${Number(n || 0).toLocaleString()} FCFA`;
+// Cheapest possible job with this operator (lowest waste-type price, small load), for "From …" on the card
+const fromFee = (op) => {
+  const prices = Object.values(op?.pricing || {}).filter((v) => typeof v === 'number');
+  const base = prices.length ? Math.min(...prices) : op?.baseFee || 0;
+  return base + (op?.loadSurcharge?.small || 0);
+};
 
 export default function OperatorsScreen({ navigation }) {
   const { zone, language, clearZone } = useZone();
@@ -57,6 +64,10 @@ export default function OperatorsScreen({ navigation }) {
   const [wasteType, setWasteType] = useState('household');
   const [loadSize, setLoadSize] = useState('medium');
   const [note, setNote] = useState('');
+  // Where the worker should come; kept between requests so a returning resident needn't retype it
+  const [address, setAddress] = useState('');
+  const [coords, setCoords] = useState(null);
+  const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [rating, setRating] = useState(null);
@@ -78,13 +89,32 @@ export default function OperatorsScreen({ navigation }) {
   useEffect(() => { setLoading(true); load(); }, [load]);
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
-  const openRequest = (op) => { setSelected(op); setWasteType('household'); setLoadSize('medium'); setNote(''); };
+  const openRequest = async (op) => {
+    setSelected(op); setWasteType('household'); setLoadSize('medium'); setNote('');
+    // Attach the phone's position if we can; the typed address is still required
+    setLocating(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === 'granted') {
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        setCoords({ lat: loc.coords.latitude, lng: loc.coords.longitude });
+      }
+    } catch {
+      setCoords(null);
+    } finally {
+      setLocating(false);
+    }
+  };
 
   const submit = async () => {
     if (!selected) return;
+    if (address.trim().length < 3) {
+      Alert.alert(en ? 'Where should they come?' : 'Où doivent-ils venir ?', en ? 'Add your address or a landmark so the worker can find you.' : 'Ajoutez votre adresse ou un repère pour que le collecteur vous trouve.');
+      return;
+    }
     setSubmitting(true);
     try {
-      await createPickup({ operator: selected._id, wasteType, loadSize, note: note.trim(), location: { zone, address: '' } });
+      await createPickup({ operator: selected._id, wasteType, loadSize, note: note.trim(), location: { zone, address: address.trim(), ...(coords || {}) } });
       setSelected(null);
       Alert.alert(
         en ? 'Request sent' : 'Demande envoyée',
@@ -216,7 +246,7 @@ export default function OperatorsScreen({ navigation }) {
                         <Text style={styles.desc} numberOfLines={1}>{op.description || (en ? 'On-demand pickup service' : 'Service de ramassage à la demande')}</Text>
                       </View>
                     </View>
-                    <View style={styles.feePill}><Text style={styles.feePillText}>{fcfa(op.baseFee)}</Text></View>
+                    <View style={styles.feePill}><Text style={styles.feePillText}>{en ? 'From' : 'Dès'} {fcfa(fromFee(op))}</Text></View>
                   </View>
 
                   {/* Rating + availability */}
@@ -236,7 +266,7 @@ export default function OperatorsScreen({ navigation }) {
                   <View style={styles.metaStrip}>
                     <View style={styles.rowStartTight}>
                       <TruckIcon size={14} color={colors.textMuted} />
-                      <Text style={styles.metaText}>{(op.vehicles || op.fleetSize || 0)} {en ? 'vehicles' : 'véhicules'}</Text>
+                      <Text style={styles.metaText}>{op.vehicleCount ?? 0} {en ? 'vehicles' : 'véhicules'}</Text>
                     </View>
                     <Text style={styles.metaDot}>•</Text>
                     <View style={styles.rowStartTight}>
@@ -353,6 +383,12 @@ export default function OperatorsScreen({ navigation }) {
                 </TouchableOpacity>
               ))}
             </View>
+
+            <Text style={styles.fieldLabel}>{en ? 'Address or landmark' : 'Adresse ou repère'}</Text>
+            <TextInput style={styles.input} value={address} onChangeText={setAddress} placeholder={en ? 'e.g. Blue gate behind UB Junction' : 'ex. Portail bleu derrière UB Junction'} placeholderTextColor={colors.textMuted} />
+            <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 6 }}>
+              {locating ? (en ? 'Getting your location…' : 'Localisation…') : coords ? (en ? 'Your GPS location will be shared with the worker.' : 'Votre position GPS sera partagée avec le collecteur.') : (en ? 'No GPS: the worker will use your address.' : "Pas de GPS : le collecteur utilisera votre adresse.")}
+            </Text>
 
             <Text style={styles.fieldLabel}>{en ? 'Note (optional)' : 'Note (facultatif)'}</Text>
             <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder={en ? 'Gate colour, landmark…' : 'Couleur du portail, repère…'} placeholderTextColor={colors.textMuted} />

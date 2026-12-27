@@ -66,8 +66,9 @@ export default function OnDemandScreen({ navigation }) {
 
   const openMaps = (job) => {
     const addr = job.location?.address || job.location?.zone || '';
-    const gps = job.location?.coordinates;
-    const q = gps ? `${gps.lat},${gps.lng}` : encodeURIComponent(`${addr}, Buea, Cameroon`);
+    // Pickups store the resident's GPS as location.lat / location.lng (when their phone shared it)
+    const { lat, lng } = job.location || {};
+    const q = lat != null && lng != null ? `${lat},${lng}` : encodeURIComponent(`${addr}, Buea, Cameroon`);
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`);
   };
 

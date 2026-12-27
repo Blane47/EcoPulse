@@ -1,6 +1,6 @@
 // Collector email + password accounts: temporary passwords, changing them, resets
 import { createRequire } from 'node:module';
-import { req, check, done, MONGODB_URI } from './helpers.mjs';
+import { req, check, done, MONGODB_URI, API } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const mongoose = require('mongoose');
@@ -70,6 +70,19 @@ r = await req('POST', `/applications/${r.data._id}/create-collector`, { token: a
 check('approval creates email account + temporary password', r.status === 201 && r.data.collector.email === appEmail && r.data.temporaryPassword && r.data.collector.mustChangePassword);
 created.push(r.data.collector._id);
 check('approved applicant signs in', (await req('POST', '/auth/collector-login', { body: { email: appEmail, password: r.data.temporaryPassword } })).status === 200);
+
+// --- Password guessing is throttled per account; other accounts are unaffected
+const guessEmail = `nobody.${Date.now()}@ecopulse.cm`;
+const guesses = [];
+for (let i = 0; i < 11; i++) guesses.push((await req('POST', '/auth/login', { body: { email: guessEmail, password: 'guess' + i } })).status);
+check('first 10 failed sign-ins answered normally (401)', guesses.slice(0, 10).every((st) => st === 401), guesses.join(','));
+check('11th failed sign-in is throttled (429)', guesses[10] === 429, String(guesses[10]));
+check('other accounts can still sign in', (await req('POST', '/auth/login', { body: { email: 'admin@ecopulse.cm', password: 'admin123' } })).status === 200);
+
+// --- Security headers
+const health = await fetch(API + '/health');
+check('no X-Powered-By header', !health.headers.get('x-powered-by'));
+check('nosniff header set', health.headers.get('x-content-type-options') === 'nosniff');
 
 done();
 for (const id of created) await req('DELETE', `/collectors/${id}`, { token: admin });

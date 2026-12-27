@@ -26,8 +26,9 @@ router.get('/assigned', protect, collectorOnly, getAssignedPickups);
 // Operator listing — scoped to the signed-in operator (scope taken from the token)
 router.get('/', operatorAuth, getPickups);
 
-// Single request (keep below /mine so it is not shadowed)
-router.get('/:id', getPickupById);
+// Single request (keep below /mine so it is not shadowed). It carries the resident's
+// name, phone and address, so only the operator that owns the job may read it.
+router.get('/:id', operatorAuth, getPickupById);
 
 // Operator job handling — operatorAuth + per-request ownership check in the controller
 router.patch('/:id/accept', operatorAuth, acceptPickup);
